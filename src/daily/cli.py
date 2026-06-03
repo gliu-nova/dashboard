@@ -38,9 +38,9 @@ console = Console()
 @click.pass_context
 def cli(ctx: click.Context) -> None:
     """
-    Daily Dashboard — journal, tasks, and weather in your terminal.
+    Daily Dashboard — journal, tasks, weather, markets, economy, sports, calendar & more.
 
-    Run `daily` by itself to see today's dashboard.
+    Run `daily` by itself to see today's rich dashboard.
     """
     ctx.ensure_object(dict)
 
@@ -59,6 +59,48 @@ def _show_dashboard() -> None:
     done_count = sum(1 for t in all_tasks if t.get("done"))
     journal: List[Dict[str, Any]] = store.get_recent_journal(limit=5)
 
+    # Fetch integrations (best effort, modules handle missing keys/deps)
+    cal_events = None
+    mkt_data = None
+    econ_data = None
+    sports_data = None
+    hol_info = None
+
+    try:
+        from . import calendar as cal_mod
+        if cfg.get("show_calendar") and cal_mod.is_calendar_connected():
+            cal_events = cal_mod.get_today_events(6)
+    except Exception:
+        pass
+
+    try:
+        from . import markets as mkt_mod
+        if cfg.get("show_markets"):
+            mkt_data = mkt_mod.get_market_snapshot()
+    except Exception:
+        pass
+
+    try:
+        from . import economy as econ_mod
+        if cfg.get("show_economy"):
+            econ_data = econ_mod.get_economic_snapshot(cfg)
+    except Exception:
+        pass
+
+    try:
+        from . import sports as sports_mod
+        if cfg.get("show_sports"):
+            sports_data = sports_mod.get_sports_snapshot()
+    except Exception:
+        pass
+
+    try:
+        from . import holidays as hol_mod
+        if cfg.get("show_holidays"):
+            hol_info = hol_mod.get_holiday_info(cfg)
+    except Exception:
+        pass
+
     render_dashboard(
         console=console,
         config=cfg,
@@ -67,12 +109,17 @@ def _show_dashboard() -> None:
         total_tasks=len(all_tasks),
         journal=journal,
         weather=weather,
+        calendar_events=cal_events,
+        market_data=mkt_data,
+        econ_data=econ_data,
+        sports_data=sports_data,
+        holiday_info=hol_info,
     )
 
 
 @cli.command("dashboard")
 def dashboard_cmd() -> None:
-    """Show the dashboard (weather + pending tasks + recent journal)."""
+    """Show the full dashboard (weather, tasks, journal + markets, economy, sports, calendar, holidays if configured)."""
     _show_dashboard()
 
 
@@ -310,6 +357,89 @@ def config_set_location(lat: float, lon: float, city: Optional[str], units: str)
     city_part = f" ({city})" if city else ""
     click.echo(f"✓ Location saved: {lat}, {lon}{city_part}  units={units}")
     click.echo("Run `daily` to refresh the dashboard.")
+
+
+@config_group.command("set-dc")
+@click.option(
+    "--units",
+    type=click.Choice(["c", "f"], case_sensitive=False),
+    default="c",
+    help="Temperature units (default Celsius)",
+)
+def config_set_dc(units: str) -> None:
+    """Convenience: Set location to Washington, DC (Eastern Time / America/New_York)."""
+    # Approx coords for Washington, DC
+    save_location(38.9072, -77.0369, "Washington, DC", units)
+    click.echo(f"✓ Location set to Washington, DC (Eastern Time)  units={units}")
+    click.echo("Run `daily` (or `daily dashboard`) to see weather for the area.")
+
+
+@config_group.command("set-fred-key")
+@click.argument("api_key")
+def config_set_fred_key(api_key: str) -> None:
+    """Store a FRED API key (free from https://fred.stlouisfed.org/docs/api/api_key.html) for richer economy data."""
+    cfg = load_config()
+    cfg["fred_api_key"] = api_key.strip()
+    save_config(cfg)
+    click.echo("✓ FRED API key saved. Economy indicators will be richer on next `daily`.")
+
+
+@cli.command("web")
+@click.option("--port", default=5000, type=int, help="Port to run the local web server on.")
+@click.option("--no-browser", is_flag=True, help="Do not automatically open the browser.")
+def web_cmd(port: int, no_browser: bool) -> None:
+    """Start a local web interface (browser-based dashboard + forms for notes/tasks).
+
+    Requires Flask: pip install "daily-dashboard[web]"
+    The web UI and terminal CLI share the exact same data files.
+    """
+    try:
+        from .web import run_web
+    except ImportError:
+        click.secho(
+            "The web UI requires Flask.\nInstall it with:  pip install 'daily-dashboard[web]'",
+            fg="yellow",
+            err=True,
+        )
+        raise click.Abort()
+
+    run_web(port=port, open_browser=not no_browser)
+
+
+@cli.group("calendar")
+def calendar_group() -> None:
+    """Google Calendar integration commands."""
+    pass
+
+
+@calendar_group.command("auth")
+def calendar_auth() -> None:
+    """Authenticate with Google to show today's events in the dashboard."""
+    try:
+        from . import calendar as cal_mod
+    except ImportError:
+        click.secho("Calendar support not installed. pip install 'daily-dashboard[calendar]'", fg="yellow", err=True)
+        raise click.Abort()
+
+    if cal_mod.run_auth_flow():
+        click.echo("✓ Done. Run `daily` to see today's events (if any).")
+    else:
+        click.echo("Authentication did not complete.")
+
+
+@calendar_group.command("status")
+def calendar_status() -> None:
+    """Check Google Calendar connection status."""
+    try:
+        from . import calendar as cal_mod
+        connected = cal_mod.is_calendar_connected()
+    except ImportError:
+        connected = False
+
+    if connected:
+        click.echo("✓ Google Calendar is connected. Today's events will appear on `daily`.")
+    else:
+        click.echo("Not connected. Run: daily calendar auth")
 
 
 # Make the group itself the callable for the console script entry point.

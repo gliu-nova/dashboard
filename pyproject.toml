@@ -17,6 +17,8 @@ dependencies = [
     "click>=8.1.0",
     "rich>=13.0.0",
     "requests>=2.31.0",
+    "holidays>=0.25",
+    "yfinance>=0.2.0",
 ]
 
 [project.scripts]
@@ -26,6 +28,20 @@ daily = "daily.cli:cli"
 dev = [
     "pytest>=7.0",
     "ruff>=0.4",
+]
+web = [
+    "flask>=3.0",
+]
+calendar = [
+    "google-api-python-client>=2.0",
+    "google-auth-httplib2>=0.1",
+    "google-auth-oauthlib>=0.5",
+]
+full = [
+    "flask>=3.0",
+    "google-api-python-client>=2.0",
+    "google-auth-httplib2>=0.1",
+    "google-auth-oauthlib>=0.5",
 ]
 
 [tool.setuptools.packages.find]

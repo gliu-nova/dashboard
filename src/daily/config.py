@@ -18,6 +18,14 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "city": None,
     "units": "c",          # "c" or "f"
     "auto_detected": False,
+    # New integrations (all optional / best-effort)
+    "fred_api_key": None,
+    "google_calendar_enabled": False,
+    "show_markets": True,
+    "show_economy": True,
+    "show_sports": True,
+    "show_calendar": True,
+    "show_holidays": True,
 }
 
 

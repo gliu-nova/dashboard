@@ -2,21 +2,29 @@
 
 A clean, beautiful Python CLI tool that shows a personal daily dashboard with:
 
-- 🌤️ **Today's weather** (powered by free Open-Meteo API, no key required)
+- 🌤️ **Today's weather** (free Open-Meteo)
+- 📅 **Google Calendar** (today's events, optional)
+- 📈 **Markets** (S&P500/SPY, VIX, top cryptos, oil, FX)
+- 📊 **Economy** (inflation, unemployment, rates, yield curve, housing, PMI, claims, sentiment, retail sales, etc. via FRED)
+- 🏈 **Sports** (NFL, Champions League, World Cup, ATP tennis)
+- 🗓️ **Holidays & special days**
 - ✅ **Tasks / Todo list**
-- 📝 **Recent journal notes**
+- 📝 **Recent journal notes** (terminal + optional local web UI)
 
 Run `daily` and get a nice overview every morning (or whenever).
 
 ## Features
 
 - Single command `daily` (or `daily dashboard`)
-- `daily note "..."` — quick journal entry for today
-- `daily task add "..."` / `daily task list`
+- `daily note "..."` — quick journal entry for today (or bare `daily note` for editor)
+- Full task management (`add`, `list`, `done`, `undo`, `remove`, `clear-done`)
 - Smart first-run setup for location (optional IP-based detection with confirmation)
+- `daily config set-dc` for quick Washington DC / Eastern Time
+- Dashboard automatically uses your computer's local date & timezone
+- **Integrations**: Google Calendar, live-ish markets/crypto, broad economy indicators (FRED), sports scores, holidays/special days
 - Fully local data (JSON files in `~/.daily-dashboard/`)
-- Pretty terminal UI using Rich
-- Easy to extend
+- Pretty terminal UI using Rich + optional local web UI (`daily web`)
+- Easy to extend (new modules in src/daily/)
 
 ## Installation (from source)
 
@@ -32,6 +40,20 @@ pip install -e ".[dev]"
 ```
 
 After install, `daily --help` should work from anywhere.
+
+### Optional Web Interface
+
+```bash
+pip install "daily-dashboard[web]"
+daily web
+```
+
+This starts a local server (usually at http://127.0.0.1:5000) with a simple browser UI where you can:
+- See the current dashboard (weather, tasks, recent notes)
+- Add journal entries
+- Add and complete tasks
+
+The web UI and the terminal `daily` command use **exactly the same data files**, so you can mix and match freely. Close the terminal window (or Ctrl+C) to stop the web server.
 
 ## Quick Start
 
@@ -57,11 +79,15 @@ daily task remove 2   # or `rm`
 
 # Setup weather (important for dashboard)
 daily config auto          # Detect location via IP (with your confirmation)
-# or
-daily config set-location --lat 37.7749 --lon -122.4194 --city "San Francisco"
+# or use the new East Coast preset
+daily config set-dc
 
 # See current config
 daily config
+
+# Bonus: local web UI (optional)
+pip install "daily-dashboard[web]"
+daily web                  # opens http://127.0.0.1:5000 in your browser
 ```
 
 The very first `daily` (before location is set) will show a helpful message instead of crashing.
@@ -83,6 +109,8 @@ The very first `daily` (before location is set) will show a helpful message inst
 | `daily config`                       | Show current configuration                       |
 | `daily config auto`                  | Auto-detect location using IP (prompts you)      |
 | `daily config set-location ...`      | Manually set lat/lon/city/units                  |
+| `daily config set-dc`                | Quick preset: Washington, DC + Eastern Time      |
+| `daily web`                          | Start local browser UI (add notes/tasks via web) |
 
 ## Data & Privacy
 
@@ -126,6 +154,50 @@ Future ideas (still trivial to add):
 - Configurable editor or themes
 
 All code is heavily commented.
+
+## Integrations (new in this version)
+
+The dashboard can now pull in many more data sources. Most are best-effort and degrade gracefully if a source is unavailable or rate-limited.
+
+### Quick setup for popular ones
+
+```bash
+# Markets, crypto, VIX, oil, currencies (no keys, included in core)
+daily   # should show Markets section
+
+# Economic indicators (FRED - free key recommended)
+# 1. Get free key: https://fred.stlouisfed.org/docs/api/api_key.html
+# 2. Add to config
+python -c '
+import json
+from pathlib import Path
+p = Path.home() / ".daily-dashboard/config.json"
+cfg = json.loads(p.read_text()) if p.exists() else {}
+cfg["fred_api_key"] = "YOUR_KEY_HERE"
+p.write_text(json.dumps(cfg, indent=2))
+print("FRED key saved")
+'
+daily   # Economy section appears
+
+# Holidays / special days (automatic)
+# Google Calendar (optional extra)
+pip install "daily-dashboard[calendar]"
+daily calendar auth   # follow OAuth flow (needs client_secret.json from Google Cloud)
+daily   # Calendar events for today appear
+```
+
+### Other commands
+- `daily calendar status`
+- Edit `~/.daily-dashboard/config.json` to toggle sections (`show_markets`, `show_sports`, etc.)
+
+Supported highlights:
+- **Markets**: SPY/S&P500, VIX, top cryptos, oil, major FX (EUR, CNY, etc.)
+- **Economy**: Fed funds, unemployment, CPI, 10Y treasury, mortgage rates, yield curve, jobless claims, retail sales, consumer sentiment, housing prices, PMI proxies (via FRED + yfinance)
+- **Sports**: NFL, Champions League, World Cup soccer, ATP tennis (via public ESPN endpoints)
+- **Holidays/Special**: US (and some other countries) holidays + common special days (Valentine's, etc.) + weekend flag
+- **Calendar**: Today's Google Calendar events (read-only)
+
+All new data appears in additional panels on the main `daily` dashboard.
 
 ## Development
 
