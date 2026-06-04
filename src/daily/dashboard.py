@@ -9,7 +9,7 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
 from rich import box
-from rich.console import Console
+from rich.console import Console, Group
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
@@ -94,22 +94,38 @@ def render_dashboard(
     console.print()
 
     # --- WEATHER ---
-    if weather and weather.get("temp") is not None:
-        unit_sym = "°F" if weather.get("units") == "f" else "°C"
-        temp = weather["temp"]
-        app = weather.get("apparent_temp")
-        feels = f" (feels like {app}{unit_sym})" if app is not None else ""
+    if weather and (weather.get("temp_c") is not None or weather.get("temp") is not None):
+        # Support both old (single unit) and new (dual) format
+        temp_c = weather.get("temp_c") or weather.get("temp")
+        temp_f = weather.get("temp_f") or (round(temp_c * 9/5 + 32, 1) if temp_c else None)
+        app_c = weather.get("apparent_temp_c") or weather.get("apparent_temp")
+        app_f = weather.get("apparent_temp_f") or (round(app_c * 9/5 + 32, 1) if app_c else None)
+
         wind = weather.get("wind_speed")
         wind_part = f"  •  {wind} km/h wind" if wind is not None else ""
 
         city = config.get("city") if config else None
         loc = city or f"{weather.get('lat', '?'):.2f}, {weather.get('lon', '?'):.2f}"
 
+        feels = f" (feels {app_c}°C / {app_f}°F)" if app_c is not None else ""
+
+        # Build dynamic hourly like Google (temp + precip at points in the day)
+        hourly = weather.get("hourly") or []
+        hourly_content = ""
+        if hourly:
+            parts = []
+            for h in hourly[:6]:
+                pp = h.get("precipitation_probability") or 0
+                p = f" {pp}%" if pp else ""
+                parts.append(f"{h['hour_label']} {h['emoji']} {h['temp_c']}°{p}")
+            hourly_content = "\n[dim]Hourly:[/dim] " + "   ".join(parts)
+
         weather_content = (
             f"{weather.get('emoji', '🌡️')}  "
-            f"[bold]{temp}{unit_sym}{feels}[/bold]\n"
+            f"[bold]{temp_c}°C / {temp_f}°F{feels}[/bold]\n"
             f"{weather.get('desc', 'Current conditions')}{wind_part}\n"
             f"[dim]{loc}[/dim]"
+            + hourly_content
         )
         console.print(
             Panel(
@@ -272,29 +288,71 @@ def render_dashboard(
     if cfg.get("show_markets", True) and mkt_mod is not None:
         mdata = market_data or mkt_mod.get_market_snapshot()
         if mdata and "error" not in mdata:
-            mkt_lines = []
-            if mdata.get("spy"):
-                ch = mdata.get("spy_change_pct", 0)
-                ch_str = f"{'+' if ch >= 0 else ''}{ch}%"
-                mkt_lines.append(f"SPY: {mdata['spy']} ({ch_str})")
-            if mdata.get("vix"):
-                mkt_lines.append(f"VIX: {mdata['vix']}")
-            if mdata.get("oil", {}).get("price_usd"):
-                mkt_lines.append(f"Oil: ${mdata['oil']['price_usd']}")
-            if mdata.get("crypto"):
-                crypto_str = ", ".join(
-                    f"{c['symbol']}:{c['price']}" for c in mdata["crypto"][:3] if "price" in c
-                )
-                if crypto_str:
-                    mkt_lines.append(f"Crypto: {crypto_str}")
+            mkt_text = Text()
 
-            if mkt_lines:
+            # SPY - google style
+            if mdata.get("spy"):
+                ch_pct = mdata.get("spy_change_pct", 0)
+                ch_abs = mdata.get("spy_change_abs", 0)
+                color = "green" if ch_pct >= 0 else "red"
+                mkt_text.append("SPY ", style="bold")
+                mkt_text.append(f"{mdata['spy']}", style="bold")
+                mkt_text.append(f"  {ch_abs:+.2f} ({ch_pct:+.2f}%)", style=color)
+                if mdata.get("spy_52w_low") and mdata.get("spy_52w_high"):
+                    mkt_text.append(f"\n52w: {mdata['spy_52w_low']} - {mdata['spy_52w_high']}")
+                if mdata.get("spy_sparkline"):
+                    mkt_text.append(f"\nTrend: {mdata['spy_sparkline']}")
+                mkt_text.append("\n")
+
+            if mdata.get("vix"):
+                mkt_text.append(f"VIX: {mdata['vix']}")
+                if mdata.get("vix_change_pct") is not None:
+                    ch = mdata["vix_change_pct"]
+                    color = "green" if ch >= 0 else "red"
+                    mkt_text.append(f"  {ch:+.1f}%", style=color)
+                if mdata.get("vix_sparkline"):
+                    mkt_text.append(f"  {mdata['vix_sparkline']}")
+                mkt_text.append("\n")
+
+            if mdata.get("oil"):
+                oil = mdata["oil"]
+                ch = oil.get("change_pct", 0)
+                color = "green" if ch >= 0 else "red"
+                mkt_text.append("Oil: ", style="bold")
+                mkt_text.append(f"${oil.get('price_usd')}", style="bold")
+                if oil.get("change_pct") is not None:
+                    mkt_text.append(f"  {oil.get('change_pct'):+.1f}%", style=color)
+                if oil.get("52w_low") and oil.get("52w_high"):
+                    mkt_text.append(f"\n52w: ${oil['52w_low']} - ${oil['52w_high']}")
+                if oil.get("sparkline"):
+                    mkt_text.append(f"\nTrend: {oil['sparkline']}")
+                mkt_text.append("\n")
+
+            if mdata.get("crypto"):
+                mkt_text.append("Crypto: ")
+                for i, c in enumerate(mdata["crypto"][:4]):
+                    if "price" in c:
+                        ch = c.get("change_24h", 0) or 0
+                        color = "green" if ch >= 0 else "red"
+                        price_str = c.get('price_fmt') or c.get('price')
+                        mkt_text.append(f"{c['symbol']} {price_str}", style="bold")
+                        mkt_text.append(f" ({ch:+.1f}%)", style=color)
+                        if i < 3:
+                            mkt_text.append("  ")
+                mkt_text.append("\n")
+
+            if mdata.get("currencies") and mdata["currencies"].get("rates"):
+                rates = mdata["currencies"]["rates"]
+                mkt_text.append("FX (vs USD): " + "  ".join(f"{k}:{v}" for k,v in list(rates.items())[:6]))
+
+            if mkt_text.plain.strip():
                 console.print(
                     Panel(
-                        "\n".join(mkt_lines),
+                        mkt_text,
                         title="[bold green]Markets[/bold green]",
                         border_style="green",
                         box=box.ROUNDED,
+                        padding=(0, 1),
                     )
                 )
                 console.print()
@@ -303,16 +361,40 @@ def render_dashboard(
     if cfg.get("show_economy", True) and econ_mod is not None:
         edata = econ_data or econ_mod.get_economic_snapshot(cfg)
         if edata:
-            econ_lines = []
-            for key in ["fed_funds", "unemployment", "inflation_cpi", "10y_treasury", "mortgage_30y", "yield_curve_10y2y"]:
-                item = edata.get(key)
+            econ_text = Text()
+            spark_func = getattr(mkt_mod, 'make_sparkline', None) if mkt_mod else None
+            econ_display = [
+                ("fed_funds", "Interest/Fed Funds Rate"),
+                ("unemployment", "Unemployment Rate"),
+                ("inflation_cpi", "Inflation (CPI YoY %)"),
+                ("10y_treasury", "10Y Treasury Yield"),
+                ("mortgage_30y", "30Y Mortgage Rate"),
+                ("yield_curve_10y2y", "Yield Curve 10Y-2Y"),
+                ("initial_claims", "Initial Jobless Claims"),
+                ("consumer_sentiment", "Consumer Sentiment"),
+                ("retail_sales", "Retail Sales"),
+                ("pmi_manufacturing", "PMI Manufacturing"),
+                ("housing_cs", "Housing Prices (Case-Shiller)")
+            ]
+            for key, label in econ_display:
+                item = edata.get(key) if edata else None
                 if item:
                     val = item.get("value")
-                    econ_lines.append(f"{item.get('label', key)}: {val}")
-            if econ_lines:
+                    econ_text.append(f"{label}: {val}")
+                    ch = item.get("change_pct")
+                    if ch is not None:
+                        color = "green" if ch >= 0 else "red"
+                        econ_text.append(f"  {ch:+.1f}%", style=color)
+                    if item.get("history") and item["history"].get("values") and spark_func:
+                        hist_vals = item["history"]["values"][-30:]  # ~1-2mo for visual, full 1y+ in web UI
+                        econ_text.append(f"  {spark_func(hist_vals, 6)}")
+                    econ_text.append("\n")
+            if not econ_text.plain.strip():
+                econ_text.append("N/A (use `daily config set-fred-key YOURKEY` for live data + trends)\n")
+            if econ_text.plain.strip():
                 console.print(
                     Panel(
-                        "\n".join(econ_lines[:6]),
+                        econ_text,
                         title="[bold magenta]Economy (recent)[/bold magenta]",
                         border_style="magenta",
                         box=box.ROUNDED,
@@ -324,21 +406,75 @@ def render_dashboard(
     if cfg.get("show_sports", True) and sports_mod is not None:
         sdata = sports_data or sports_mod.get_sports_snapshot()
         if sdata:
-            sport_lines = []
-            for league in ("nfl", "champions_league", "world_cup", "atp_tennis"):
-                games = sdata.get(league, [])
-                for g in games[:2]:
+            table = Table(
+                show_header=False,
+                box=box.SIMPLE,
+                padding=(0, 1),
+                expand=True,
+                border_style="red",
+            )
+            table.add_column("League", style="bold red", width=13, no_wrap=True)
+            table.add_column("Match", overflow="fold")
+            table.add_column("Score / Status", justify="right", overflow="fold")
+            table.add_column("When", style="dim cyan", justify="right", width=9)
+
+            league_icons = {
+                "nfl": "🏈",
+                "champions_league": "⚽",
+                "world_cup": "🌍",
+                "atp_tennis": "🎾",
+                "wta_tennis": "🎾",
+            }
+            max_per = {"atp_tennis": 6, "wta_tennis": 3, "default": 2}
+
+            for league in ("nfl", "champions_league", "world_cup", "atp_tennis", "wta_tennis"):
+                games = sdata.get(league, []) or []
+                mx = max_per.get(league, max_per["default"])
+                for g in games[:mx]:
                     if "error" in g:
                         continue
-                    score = f"{g.get('away_score', '?')}-{g.get('home_score', '?')}" if g.get("home_score") else g.get("status", "")
-                    sport_lines.append(f"{league.upper()}: {g.get('away')} @ {g.get('home')} {score}")
-            if sport_lines:
+                    icon = league_icons.get(league, "🏅")
+                    lname = league.upper().replace("_", " ")
+                    away = g.get("away") or "?"
+                    home = g.get("home") or "?"
+                    match_str = f"{away} @ {home}"
+
+                    # score/status with color
+                    has_score = g.get("home_score") is not None
+                    if has_score:
+                        base = f"{g.get('away_score')}-{g.get('home_score')}"
+                        # only append sets/score-detail if this looks like a completed tennis or real result (avoid schedule times that land in sets for future games)
+                        if g.get("sets") and (g.get("is_final") or (int(g.get("away_score") or 0) + int(g.get("home_score") or 0) > 0)):
+                            sets_short = g["sets"].split(": ", 1)[-1] if ": " in g["sets"] else g["sets"]
+                            base = f"{base} ({sets_short})"
+                    else:
+                        base = g.get("status", "") or "—"
+
+                    st = str(g.get("status", "")).lower()
+                    if g.get("is_final") or "final" in st or "retired" in st:
+                        score_cell = Text(base, style="green")
+                    elif g.get("is_live") or "live" in st or "progress" in st:
+                        score_cell = Text(base, style="red")
+                    else:
+                        score_cell = Text(base, style="yellow")
+
+                    when = g.get("date_display") or ""
+                    if not when and g.get("time"):
+                        when = str(g.get("time"))[:10]
+                    # fallback for tennis schedule times that landed in sets
+                    if not when and g.get("sets") and not has_score:
+                        when = str(g.get("sets"))[:12]
+
+                    table.add_row(f"{icon} {lname}", match_str, score_cell, when)
+
+            if table.row_count > 0:
                 console.print(
                     Panel(
-                        "\n".join(sport_lines[:5]),
+                        table,
                         title="[bold red]Sports[/bold red]",
                         border_style="red",
                         box=box.ROUNDED,
+                        subtitle="[dim]recent + upcoming • via ESPN[/dim]",
                     )
                 )
                 console.print()

@@ -9,7 +9,6 @@ Then today's events will appear in the dashboard (if enabled).
 Token is stored locally in ~/.daily-dashboard/google_token.json
 """
 
-import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional

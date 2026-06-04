@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "daily-dashboard"
 version = "0.1.0"
-description = "Daily Dashboard CLI: journal notes, tasks, and weather — all in your terminal."
+description = "Daily Dashboard: journal, tasks, weather, markets (SPY/VIX/oil/crypto/FX), economy (FRED), sports, calendar, holidays — terminal + local web UI."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }

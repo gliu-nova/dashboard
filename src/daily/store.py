@@ -170,3 +170,13 @@ class DataStore:
             self._save()
         return removed
 
+    def remove_journal(self, journal_id: int) -> bool:
+        """Delete a journal entry by ID. Returns True if removed."""
+        journals = self._data.get("journal", [])
+        for i, j in enumerate(journals):
+            if j.get("id") == journal_id:
+                journals.pop(i)
+                self._save()
+                return True
+        return False
+

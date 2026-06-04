@@ -87,7 +87,7 @@ daily config
 
 # Bonus: local web UI (optional)
 pip install "daily-dashboard[web]"
-daily web                  # opens http://127.0.0.1:5000 in your browser
+daily web                  # opens http://localhost:5000 (binds to 0.0.0.0 by default for easy access)
 ```
 
 The very first `daily` (before location is set) will show a helpful message instead of crashing.

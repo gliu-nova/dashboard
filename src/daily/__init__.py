@@ -1,3 +1,3 @@
-"""Daily Dashboard - A simple CLI for daily notes, tasks, and weather."""
+"""Daily Dashboard - journal, tasks, weather, markets, economy, sports, calendar + local web UI."""
 
 __version__ = "0.1.0"

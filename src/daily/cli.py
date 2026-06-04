@@ -387,11 +387,19 @@ def config_set_fred_key(api_key: str) -> None:
 @cli.command("web")
 @click.option("--port", default=5000, type=int, help="Port to run the local web server on.")
 @click.option("--no-browser", is_flag=True, help="Do not automatically open the browser.")
-def web_cmd(port: int, no_browser: bool) -> None:
+@click.option(
+    "--host",
+    default="0.0.0.0",
+    help="Host to bind to (default 0.0.0.0 for easy local access; 127.0.0.1 for strict local-only).",
+)
+def web_cmd(port: int, no_browser: bool, host: str) -> None:
     """Start a local web interface (browser-based dashboard + forms for notes/tasks).
 
-    Requires Flask: pip install "daily-dashboard[web]"
+    Requires Flask: pip install "daily-dashboard[web]" or ".[full]"
     The web UI and terminal CLI share the exact same data files.
+
+    Note: Defaults to --host 0.0.0.0 (broad local access) so `daily web` works out of
+    the box via http://localhost:PORT. Use --host 127.0.0.1 for local-only if preferred.
     """
     try:
         from .web import run_web
@@ -403,7 +411,7 @@ def web_cmd(port: int, no_browser: bool) -> None:
         )
         raise click.Abort()
 
-    run_web(port=port, open_browser=not no_browser)
+    run_web(port=port, open_browser=not no_browser, host=host)
 
 
 @cli.group("calendar")
